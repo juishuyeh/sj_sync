@@ -22,6 +22,7 @@ English | [繁體中文](README.zh-TW.md)
 
 - ✅ **Real-time updates** via `OrderState.StockDeal` and `OrderState.FuturesDeal` callbacks
 - ✅ **Custom callback support**: Register your own callback while maintaining auto-sync
+- ✅ **Notification integrations**: Built-in Discord & Telegram notifiers with extensible architecture
 - ✅ **Smart sync mode**: Intelligently switches between local calculations and API queries
 - ✅ **Manual sync API**: Force sync with API server for reconciliation
 - ✅ **File logging**: Automatic logging to `sj_sync.log` with rotation and retention
@@ -138,6 +139,117 @@ positions = sync.list_positions()
 - `PositionSync` processes deal events first (updates positions)
 - Your callback is then invoked with the same event data
 - Exceptions in user callback are caught and logged (won't break position sync)
+
+### Notification Integrations
+
+Send real-time notifications to Discord, Telegram, or other services when deals occur:
+
+#### Discord Notifications
+
+```python
+from sj_sync import PositionSync, DiscordNotifier, DealNotification
+from shioaji.constant import OrderState
+
+# Initialize Discord notifier
+discord = DiscordNotifier(
+    webhook_url="https://discord.com/api/webhooks/YOUR_WEBHOOK_URL",
+    username="Trading Bot",
+)
+
+# Create PositionSync instance
+sync = PositionSync(api, sync_threshold=30)
+
+# Define callback with Discord notifications
+def notify_on_deal(state, data):
+    if state in (OrderState.StockDeal, OrderState.FuturesDeal):
+        # Create notification
+        notification = DealNotification(
+            code=data.get("code", ""),
+            action=data.get("action", ""),
+            quantity=data.get("quantity", 0),
+            price=data.get("price", 0.0),
+            broker_id=data.get("broker_id", ""),
+            account_id=data.get("account_id", ""),
+            deal_type="Stock" if state == OrderState.StockDeal else "Futures",
+            order_cond=data.get("order_cond"),  # Stock only
+        )
+
+        # Send to Discord
+        result = discord.notify(notification)
+        if result.success:
+            print(f"✓ Discord: {result.message}")
+
+# Register notification callback
+sync.set_order_callback(notify_on_deal)
+```
+
+**Get Discord Webhook URL:**
+1. Go to Server Settings → Integrations → Webhooks
+2. Create a new webhook
+3. Copy the webhook URL
+
+#### Telegram Notifications
+
+```python
+from sj_sync import TelegramNotifier
+
+# Initialize Telegram notifier
+telegram = TelegramNotifier(
+    bot_token="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11",
+    chat_id="123456789",
+)
+
+# Use in callback (same as Discord example)
+result = telegram.notify(notification)
+```
+
+**Setup Telegram Bot:**
+1. Talk to [@BotFather](https://t.me/botfather) on Telegram
+2. Create a new bot and get your bot token
+3. Start a chat with your bot
+4. Get your chat ID: `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates`
+
+#### Custom Notifier
+
+Easily create your own notification integration:
+
+```python
+from sj_sync import BaseNotifier, NotificationResult, DealNotification
+
+class LineNotifier(BaseNotifier):
+    """Example: Custom LINE notification integration."""
+
+    def __init__(self, access_token: str):
+        self.access_token = access_token
+
+    def notify(self, notification: DealNotification) -> NotificationResult:
+        """Send notification to LINE."""
+        try:
+            message = notification.format_message()
+            # Your LINE Notify API call here
+            # ...
+            return NotificationResult(
+                success=True,
+                message=f"Sent to LINE: {notification.code}",
+            )
+        except Exception as e:
+            return NotificationResult(
+                success=False,
+                message="Failed to send LINE notification",
+                error=str(e),
+            )
+
+# Use your custom notifier
+line = LineNotifier(access_token="YOUR_LINE_TOKEN")
+result = line.notify(notification)
+```
+
+**Notification Features:**
+- 🔔 **Discord & Telegram**: Built-in integrations via webhooks/bot API
+- 🎨 **Customizable**: Format messages with templates or use default format
+- 🔌 **Extensible**: Easy to add new notification channels (LINE, Slack, Email, etc.)
+- 🛡️ **Reliable**: Error handling and logging built-in
+- 📊 **Rich Data**: Includes position info, account details, and timestamps
 
 ### Manual Sync
 

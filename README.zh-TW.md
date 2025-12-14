@@ -22,6 +22,7 @@ Shioaji 的即時部位同步工具。
 
 - ✅ **即時更新**：透過 `OrderState.StockDeal` 和 `OrderState.FuturesDeal` 回報
 - ✅ **自訂回報支援**：註冊自己的回報處理函式，同時保持自動同步
+- ✅ **通知整合**：內建 Discord 與 Telegram 通知器，可擴展架構
 - ✅ **智能同步模式**：智慧切換本地計算與 API 查詢
 - ✅ **手動同步 API**：強制與 API 伺服器同步以進行對帳
 - ✅ **檔案日誌**：自動記錄到 `sj_sync.log`，支援輪轉和保留
@@ -138,6 +139,117 @@ positions = sync.list_positions()
 - `PositionSync` 先處理成交事件（更新部位）
 - 接著呼叫您的回報處理函式
 - 使用者回報函式的例外會被捕捉並記錄（不會中斷部位同步）
+
+### 通知整合
+
+當成交發生時，發送即時通知到 Discord、Telegram 或其他服務：
+
+#### Discord 通知
+
+```python
+from sj_sync import PositionSync, DiscordNotifier, DealNotification
+from shioaji.constant import OrderState
+
+# 初始化 Discord 通知器
+discord = DiscordNotifier(
+    webhook_url="https://discord.com/api/webhooks/YOUR_WEBHOOK_URL",
+    username="交易機器人",
+)
+
+# 建立 PositionSync 實例
+sync = PositionSync(api, sync_threshold=30)
+
+# 定義帶有 Discord 通知的回報處理函式
+def notify_on_deal(state, data):
+    if state in (OrderState.StockDeal, OrderState.FuturesDeal):
+        # 建立通知
+        notification = DealNotification(
+            code=data.get("code", ""),
+            action=data.get("action", ""),
+            quantity=data.get("quantity", 0),
+            price=data.get("price", 0.0),
+            broker_id=data.get("broker_id", ""),
+            account_id=data.get("account_id", ""),
+            deal_type="Stock" if state == OrderState.StockDeal else "Futures",
+            order_cond=data.get("order_cond"),  # 僅股票
+        )
+
+        # 發送到 Discord
+        result = discord.notify(notification)
+        if result.success:
+            print(f"✓ Discord: {result.message}")
+
+# 註冊通知回報處理函式
+sync.set_order_callback(notify_on_deal)
+```
+
+**取得 Discord Webhook URL：**
+1. 前往伺服器設定 → 整合 → Webhooks
+2. 建立新的 webhook
+3. 複製 webhook URL
+
+#### Telegram 通知
+
+```python
+from sj_sync import TelegramNotifier
+
+# 初始化 Telegram 通知器
+telegram = TelegramNotifier(
+    bot_token="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11",
+    chat_id="123456789",
+)
+
+# 在回報中使用（與 Discord 範例相同）
+result = telegram.notify(notification)
+```
+
+**設定 Telegram Bot：**
+1. 在 Telegram 上與 [@BotFather](https://t.me/botfather) 對話
+2. 建立新的 bot 並取得 bot token
+3. 與您的 bot 開始對話
+4. 取得您的 chat ID：`https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates`
+
+#### 自訂通知器
+
+輕鬆建立自己的通知整合：
+
+```python
+from sj_sync import BaseNotifier, NotificationResult, DealNotification
+
+class LineNotifier(BaseNotifier):
+    """範例：自訂 LINE 通知整合。"""
+
+    def __init__(self, access_token: str):
+        self.access_token = access_token
+
+    def notify(self, notification: DealNotification) -> NotificationResult:
+        """發送通知到 LINE。"""
+        try:
+            message = notification.format_message()
+            # 在此呼叫 LINE Notify API
+            # ...
+            return NotificationResult(
+                success=True,
+                message=f"已發送到 LINE: {notification.code}",
+            )
+        except Exception as e:
+            return NotificationResult(
+                success=False,
+                message="發送 LINE 通知失敗",
+                error=str(e),
+            )
+
+# 使用自訂通知器
+line = LineNotifier(access_token="YOUR_LINE_TOKEN")
+result = line.notify(notification)
+```
+
+**通知功能：**
+- 🔔 **Discord 與 Telegram**：透過 webhook/bot API 內建整合
+- 🎨 **可自訂**：使用範本格式化訊息或使用預設格式
+- 🔌 **可擴展**：輕鬆新增通知管道（LINE、Slack、Email 等）
+- 🛡️ **可靠**：內建錯誤處理和日誌記錄
+- 📊 **豐富資料**：包含部位資訊、帳戶詳情和時間戳記
 
 ### 手動同步
 

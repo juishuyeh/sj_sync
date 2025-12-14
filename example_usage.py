@@ -164,3 +164,113 @@ print("Custom callback registered. Positions auto-sync + custom notifications en
 # 3. You can query updated positions anytime
 positions = sync_callback.list_positions()
 print(f"Current positions: {len(positions)}")
+
+# ============================================================================
+# Example 7: Discord and Telegram Notifications
+# ============================================================================
+print("\n=== Example 7: Discord and Telegram Notifications ===")
+
+from sj_sync import DiscordNotifier, TelegramNotifier, DealNotification
+from shioaji.constant import OrderState
+
+# Initialize notifiers
+discord = DiscordNotifier(
+    webhook_url="https://discord.com/api/webhooks/YOUR_WEBHOOK_URL",
+    username="Trading Bot",
+)
+
+telegram = TelegramNotifier(
+    bot_token="YOUR_BOT_TOKEN",
+    chat_id="YOUR_CHAT_ID",
+)
+
+# Create PositionSync instance
+sync_notify = PositionSync(api, sync_threshold=30)
+
+
+# Define callback with notifications
+def notify_on_deal(state, data):
+    """Send notifications when deals occur."""
+    # Determine deal type
+    if state == OrderState.StockDeal:
+        deal_type = "Stock"
+    elif state == OrderState.FuturesDeal:
+        deal_type = "Futures"
+    else:
+        return
+
+    # Create notification
+    notification = DealNotification(
+        code=data.get("code", ""),
+        action=data.get("action", ""),
+        quantity=data.get("quantity", 0),
+        price=data.get("price", 0.0),
+        broker_id=data.get("broker_id", ""),
+        account_id=data.get("account_id", ""),
+        deal_type=deal_type,
+        order_cond=data.get("order_cond"),  # Stock only
+    )
+
+    # Send to Discord
+    discord_result = discord.notify(notification)
+    if discord_result.success:
+        print(f"✓ Discord: {discord_result.message}")
+    else:
+        print(f"✗ Discord: {discord_result.error}")
+
+    # Send to Telegram
+    telegram_result = telegram.notify(notification)
+    if telegram_result.success:
+        print(f"✓ Telegram: {telegram_result.message}")
+    else:
+        print(f"✗ Telegram: {telegram_result.error}")
+
+
+# Register notification callback
+sync_notify.set_order_callback(notify_on_deal)
+
+print("Notification system ready!")
+print("- Discord notifications: Enabled")
+print("- Telegram notifications: Enabled")
+print("\nWaiting for deals to trigger notifications...")
+
+# ============================================================================
+# Example 8: Custom Notification Integration
+# ============================================================================
+print("\n=== Example 8: Custom Notification Integration ===")
+
+from sj_sync import BaseNotifier, NotificationResult
+
+
+# Create your own custom notifier
+class LineNotifier(BaseNotifier):
+    """Example: Custom LINE notification integration."""
+
+    def __init__(self, access_token: str):
+        self.access_token = access_token
+
+    def notify(self, notification: DealNotification) -> NotificationResult:
+        """Send notification to LINE."""
+        # Implement LINE Notify API integration here
+        # This is just an example structure
+        try:
+            message = notification.format_message()
+            # Your LINE API call here
+            # ...
+            return NotificationResult(
+                success=True,
+                message=f"Sent to LINE: {notification.code}",
+            )
+        except Exception as e:
+            return NotificationResult(
+                success=False,
+                message="Failed to send LINE notification",
+                error=str(e),
+            )
+
+
+# Use your custom notifier
+line = LineNotifier(access_token="YOUR_LINE_TOKEN")
+
+# You can now use it the same way as Discord/Telegram
+# result = line.notify(notification)
